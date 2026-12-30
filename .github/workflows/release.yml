@@ -1,0 +1,72 @@
+name: Release
+
+# On a version tag, build a standalone `ashlock` toolchain (PyInstaller, bundles
+# Python) plus the native `ashlock-rt`, for each OS, and attach them to the
+# GitHub Release so the one-line installers can fetch them.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x86_64
+            ext: tar.gz
+          - os: macos-latest
+            target: macos-arm64
+            ext: tar.gz
+          - os: macos-13
+            target: macos-x86_64
+            ext: tar.gz
+          - os: windows-latest
+            target: windows-x86_64
+            ext: zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build toolchain executable (PyInstaller)
+        run: |
+          python -m pip install --upgrade pip
+          pip install . pyinstaller
+          pyinstaller --onefile --name ashlock --collect-submodules ashlock --collect-all cryptography packaging/ashlock_entry.py
+
+      - name: Build native runtime
+        working-directory: runtime-rs
+        run: cargo build --release
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p out
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            cp dist/ashlock.exe out/
+            cp runtime-rs/target/release/ashlock-rt.exe out/
+          else
+            cp dist/ashlock out/
+            cp runtime-rs/target/release/ashlock-rt out/
+          fi
+          cp README.md LICENSE out/
+          cd out
+          if [ "${{ matrix.ext }}" = "zip" ]; then
+            7z a "../ashlock-${{ matrix.target }}.zip" ./*
+          else
+            tar czf "../ashlock-${{ matrix.target }}.tar.gz" ./*
+          fi
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: ashlock-${{ matrix.target }}.${{ matrix.ext }}

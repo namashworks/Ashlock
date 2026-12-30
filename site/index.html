@@ -60,17 +60,16 @@
   <section id="install">
     <h2>Install</h2>
     <div class="panel">
-      <p id="os-line" class="note">Needs Python 3.9 or newer.</p>
+      <p id="os-line" class="note">One command. No Python or Rust required.</p>
       <div class="cmd">
-        <pre><code id="cmd">pipx install git+https://github.com/namashworks/Ashlock</code></pre>
+        <pre><code id="cmd">curl -fsSL https://ashlock.chromoworks.com/install.sh | sh</code></pre>
         <button class="copy" onclick="copyCmd()">Copy</button>
       </div>
       <p class="note" style="margin-top:12px">Then run a program:</p>
       <pre><code>ashlock dev hello.cdr</code></pre>
-      <p class="note" style="margin-top:14px">Optional fast native runtime (needs Rust):
-        <code>cargo install --git https://github.com/namashworks/Ashlock ashlock-runtime</code></p>
-      <p class="note">One-click installers for Windows, macOS, and Linux (no
-        Python or Rust required) are on the way.</p>
+      <p class="note" style="margin-top:14px">Prefer Python packaging?
+        <code>pipx install git+https://github.com/namashworks/Ashlock</code></p>
+      <p class="note">Or <a href="https://github.com/namashworks/Ashlock/releases">download a build</a> from Releases.</p>
     </div>
   </section>
 
@@ -139,7 +138,10 @@ if token == "SK-LIVE-9f83a1c2":
     if(/Win/i.test(p)||/Windows/i.test(u))os='Windows';
     else if(/Mac/i.test(p))os='macOS';
     else if(/Linux|X11/i.test(p))os='Linux';
-    document.getElementById('os-line').textContent='Detected '+os+'. Needs Python 3.9 or newer.';
+    var cmd=document.getElementById('cmd');
+    if(os==='Windows'){ cmd.textContent='irm https://ashlock.chromoworks.com/install.ps1 | iex'; }
+    else { cmd.textContent='curl -fsSL https://ashlock.chromoworks.com/install.sh | sh'; }
+    document.getElementById('os-line').textContent='Detected '+os+'. One command, no Python or Rust required.';
   })();
 </script>
 </body>
