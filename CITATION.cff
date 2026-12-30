@@ -6,7 +6,7 @@ type: software
 authors:
   # GitHub handle: namashworks. Replace with your legal name, or add
   # given-names/family-names and an ORCID for stronger, verifiable attribution.
-  - name: "namash"
+  - name: "Namash Aggarwal"
 version: "0.1.0"
 date-released: "2026-12-30"
 license: "Apache-2.0"
