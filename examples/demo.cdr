@@ -1,0 +1,31 @@
+# Ashlock demo program (.cdr)
+# Shows secrets, functions, control flow, and an in-source protect policy.
+
+secret api_key = "SK-LIVE-9f83a1c2"
+
+def classify(level):
+    if level >= 5:
+        return "TOP-SECRET"
+    elif level >= 3:
+        return "SECRET"
+    else:
+        return "UNCLASSIFIED"
+
+def countdown(n):
+    while n > 0:
+        print("T-minus " + n)
+        n = n - 1
+    return "launch"
+
+print("clearance: " + classify(5))
+
+# The secret is used (compared) but never printed; it lives in a wiped buffer.
+if api_key == "SK-LIVE-9f83a1c2":
+    print("auth: ok")
+
+print(countdown(3))
+
+# Policy can also be declared inline. shield.json overrides this at build time.
+protect:
+    on debugger: corrupt, halt
+    on retool: wipe, halt

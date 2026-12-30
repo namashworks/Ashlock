@@ -1,0 +1,14 @@
+{
+  "entry": "examples/demo.cdr",
+  "output": "examples/demo-remote.cby",
+  "triggers": ["debugger", "retool", "integrity"],
+  "on_break": ["corrupt", "halt"],
+  "ephemeral": true,
+  "one_time": false,
+  "integrity_bound": true,
+  "node_lock": false,
+  "key": {
+    "provider": "command",
+    "locator": "aws kms decrypt --ciphertext-blob fileb://datakey.enc --query Plaintext --output text | base64 -d"
+  }
+}

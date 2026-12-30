@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.venv/
+venv/
+
+# Ashlock build artifacts (compiled programs)
+*.cby
+
+# Ashlock IR dumps
+*.cir
+
+# Rust
+runtime-rs/target/

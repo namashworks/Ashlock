@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use Ashlock, please cite it using the metadata below."
+title: "Ashlock"
+abstract: "A security-oriented, Python-like programming language whose compiler produces an encrypted, tamper-reactive artifact that can scorch itself (wiping secrets and corrupting its own bytes) when tampered with, with a fast native runtime."
+type: software
+authors:
+  # GitHub handle: namashworks. Replace with your legal name, or add
+  # given-names/family-names and an ORCID for stronger, verifiable attribution.
+  - name: "namash"
+version: "0.1.0"
+date-released: "2026-12-30"
+license: "Apache-2.0"
+repository-code: "https://github.com/namashworks/Ashlock"
+url: "https://github.com/namashworks/Ashlock"
+keywords:
+  - "programming-language"
+  - "compiler"
+  - "security"
+  - "anti-tamper"
+  - "encryption"
+  - "self-destruct"
+  - "rust"
+  - "jit"

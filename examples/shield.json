@@ -1,0 +1,10 @@
+{
+  "entry": "examples/demo.cdr",
+  "output": "examples/demo.cby",
+  "triggers": ["debugger", "retool", "integrity"],
+  "on_break": ["corrupt", "halt"],
+  "ephemeral": true,
+  "one_time": false,
+  "integrity_bound": true,
+  "node_lock": false
+}

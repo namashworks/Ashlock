@@ -1,0 +1,10 @@
+{
+  "entry": "examples/demo.cdr",
+  "output": "examples/mission.cby",
+  "triggers": ["debugger", "retool", "integrity"],
+  "on_break": ["scorch"],
+  "ephemeral": true,
+  "one_time": true,
+  "integrity_bound": true,
+  "bind_config": true
+}

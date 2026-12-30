@@ -1,0 +1,20 @@
+# Cross-compilation linkers for the native runtime.
+#
+# `cargo check --target <t>` needs only `rustup target add <t>` (no linker).
+# Building an actual binary needs a cross linker for the target. On Debian/Ubuntu:
+#   apt-get install gcc-aarch64-linux-gnu        # aarch64 (most drones/SBCs)
+#   apt-get install gcc-arm-linux-gnueabihf      # armv7
+# then: cargo build --release --target aarch64-unknown-linux-gnu
+#
+# Easiest zero-host-setup alternative (uses Docker + QEMU):
+#   cargo install cross
+#   cross build --release --target aarch64-unknown-linux-gnu
+#
+# These entries are harmless on hosts without the linker: they only apply when
+# you actually build for that target.
+
+[target.aarch64-unknown-linux-gnu]
+linker = "aarch64-linux-gnu-gcc"
+
+[target.armv7-unknown-linux-gnueabihf]
+linker = "arm-linux-gnueabihf-gcc"

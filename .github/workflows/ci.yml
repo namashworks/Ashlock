@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  python:
+    name: Python toolchain tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install cryptography pytest
+      - name: pytest
+        run: PYTHONPATH=src pytest -q
+
+  rust:
+    name: Rust runtime (build + features)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build default (lean) runtime
+        working-directory: runtime-rs
+        run: cargo build --release
+      - name: Build with JIT
+        working-directory: runtime-rs
+        run: cargo build --release --features jit
+      - name: Build with test hooks
+        working-directory: runtime-rs
+        run: cargo build --release --features test-hooks
+      - name: Build with remote key provider (needs modern Rust TLS deps)
+        working-directory: runtime-rs
+        run: cargo build --release --features remote
+
+  e2e:
+    name: Native == Python parity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install cryptography
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build native runtime (JIT)
+        working-directory: runtime-rs
+        run: cargo build --release --features jit
+      - name: Compile to encrypted IR and run natively; compare to Python
+        run: |
+          export PYTHONPATH=src
+          python -m ashlock.cli build-ir examples/native_demo.cdr -o /tmp/nd.cby
+          runtime-rs/target/release/ashlock-rt run /tmp/nd.cby > /tmp/native.out
+          python -m ashlock.cli run-ir examples/native_demo.cdr > /tmp/py.out
+          echo "=== native ==="; cat /tmp/native.out
+          diff /tmp/native.out /tmp/py.out && echo "PARITY OK"
+
+  cross-compile:
+    name: Cross-check all targets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu, armv7-unknown-linux-gnueabihf
+      - name: cargo check (ARM64 + ARMv7)
+        working-directory: runtime-rs
+        run: |
+          cargo check --release --target aarch64-unknown-linux-gnu
+          cargo check --release --target armv7-unknown-linux-gnueabihf
+
+  arm64-build-and-run:
+    name: Real aarch64 build + run under QEMU
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install cryptography
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+      - name: Install aarch64 cross linker + QEMU
+        run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+      - name: Cross-build the aarch64 binary
+        working-directory: runtime-rs
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: cargo build --release --target aarch64-unknown-linux-gnu
+      - name: Run the aarch64 binary under QEMU on an encrypted artifact
+        run: |
+          export PYTHONPATH=src
+          python -m ashlock.cli build-ir examples/native_demo.cdr -o /tmp/nd.cby
+          qemu-aarch64 -L /usr/aarch64-linux-gnu \
+            runtime-rs/target/aarch64-unknown-linux-gnu/release/ashlock-rt run /tmp/nd.cby
+      - name: Upload aarch64 binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: ashlock-rt-aarch64
+          path: runtime-rs/target/aarch64-unknown-linux-gnu/release/ashlock-rt

@@ -1,0 +1,46 @@
+[package]
+name = "ashlock-runtime"
+version = "0.1.0"
+edition = "2021"
+description = "Native Ashlock IR runtime (zero-dependency interpreter; Phase 1 of the native backend)."
+license = "Apache-2.0"
+
+[[bin]]
+name = "ashlock-rt"
+path = "src/main.rs"
+
+# Vetted RustCrypto crates for the .cby decrypt path (no hand-rolled crypto).
+# JSON and base64 are small and hand-rolled (not security-sensitive).
+[dependencies]
+aes-gcm = "0.10"
+scrypt = { version = "0.11", default-features = false, features = ["std"] }
+sha2 = "0.10"
+getrandom = "0.2"
+# Pin transitive crates to versions compatible with Rust 1.74 (avoid edition-2024).
+base64ct = "=1.6.0"
+# Only pulled in under the `jit` feature (pins Cranelift's transitive dep).
+indexmap = { version = "=2.2.6", optional = true }
+
+# Optional JIT backend (Cranelift). Gated so the default runtime never depends
+# on it. Build/run with `--features jit`.
+cranelift-codegen = { version = "0.102", optional = true }
+cranelift-frontend = { version = "0.102", optional = true }
+cranelift-jit = { version = "0.102", optional = true }
+cranelift-module = { version = "0.102", optional = true }
+cranelift-native = { version = "0.102", optional = true }
+# Optional HTTPS client for the native `remote` key provider (OS TLS on
+# Windows via native-tls/schannel). Opt-in so the default build stays lean.
+ureq = { version = "2.9", default-features = false, features = ["native-tls"], optional = true }
+
+[features]
+jit = ["dep:cranelift-codegen", "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module", "dep:cranelift-native", "dep:indexmap"]
+remote = ["dep:ureq"]
+# Enables the ASHLOCK_TEST_FORCE_BREAK simulate-tamper hook (tests only). OFF by
+# default so release builds ship no such backdoor.
+test-hooks = []
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
+overflow-checks = true   # catch integer overflow even in release (security build)

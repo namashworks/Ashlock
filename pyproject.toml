@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ashlock"
+version = "0.1.0"
+description = "Ashlock: a small security-oriented language with a metamorphic compiler and a tamper-reactive runtime. Each build is unique; tampering the guard makes the code fail to decrypt."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+authors = [{ name = "SMART" }]
+keywords = [
+    "language",
+    "compiler",
+    "security",
+    "anti-tamper",
+    "anti-debug",
+    "obfuscation",
+    "metamorphic",
+    "secrets",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+    "Topic :: Software Development :: Compilers",
+]
+dependencies = [
+    "cryptography>=41.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4",
+]
+
+[project.scripts]
+ashlock = "ashlock.cli:main"
+
+[project.urls]
+Homepage = "https://example.com/ashlock"
+Source = "https://example.com/ashlock"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ashlock"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
