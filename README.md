@@ -10,6 +10,27 @@ developer-chosen responses (wipe secrets, corrupt state, halt).
 > **Status: v0 prototype.** It works end-to-end (see tests), but it is a
 > proof-of-concept, not a hardened product.
 
+## Install
+
+The `ashlock` toolchain is a Python package; the fast native runtime is a Rust
+binary. Works today (needs Python 3.9+):
+
+```bash
+pipx install git+https://github.com/namashworks/Ashlock
+# or: pip install git+https://github.com/namashworks/Ashlock
+ashlock dev examples/native_demo.cdr
+```
+
+Optional native runtime (needs Rust), for speed:
+
+```bash
+cargo install --git https://github.com/namashworks/Ashlock ashlock-runtime
+# installs the `ashlock-rt` binary
+```
+
+One-click installers for Windows, macOS, and Linux (download and run, no Python
+or Rust required) are planned via **https://ashlock.chromoworks.com**.
+
 ## Documentation
 
 New to Ashlock? Start here:

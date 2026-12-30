@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ashlock - a security-first programming language</title>
+<meta name="description" content="Ashlock is a Python-like language whose code encrypts itself and scorches on tamper. Install it and build tamper-reactive software.">
+<style>
+  :root{
+    --bg:#0e0f12; --panel:#16181d; --ink:#e9e6df; --muted:#9aa0a8;
+    --flame:#ff6a2b; --flame2:#ffb000; --line:#262a31; --ok:#58d08a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:16px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+       color:var(--ink);background:radial-gradient(1200px 600px at 50% -200px,#201a16 0,var(--bg) 60%)}
+  a{color:var(--flame2);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:860px;margin:0 auto;padding:0 20px}
+  header{padding:64px 0 24px;text-align:center}
+  .logo{display:inline-flex;align-items:center;gap:12px;font-weight:800;font-size:2.6rem;letter-spacing:.5px}
+  .flame{width:34px;height:34px;border-radius:7px;
+    background:linear-gradient(160deg,var(--flame2),var(--flame));box-shadow:0 0 30px rgba(255,106,43,.5)}
+  .tag{color:var(--muted);font-size:1.25rem;margin:14px auto 0;max-width:620px}
+  .cta{margin:28px 0 8px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+  .btn{background:linear-gradient(160deg,var(--flame),#e4551c);color:#fff;font-weight:700;
+    padding:12px 20px;border-radius:10px;border:0;cursor:pointer}
+  .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+  section{margin:40px 0}
+  h2{font-size:1.25rem;margin:0 0 12px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+  pre{margin:0;overflow:auto;background:#0b0c0f;border:1px solid var(--line);border-radius:10px;
+      padding:14px 16px;color:#d7d2c8}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92rem}
+  .cmd{display:flex;align-items:center;gap:10px}
+  .cmd pre{flex:1}
+  .copy{background:#20242b;border:1px solid var(--line);color:var(--ink);border-radius:8px;
+        padding:8px 12px;cursor:pointer;font-size:.85rem}
+  .note{color:var(--muted);font-size:.92rem}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:620px){.grid{grid-template-columns:1fr}}
+  footer{border-top:1px solid var(--line);margin-top:56px;padding:24px 0 48px;color:var(--muted);font-size:.9rem;text-align:center}
+  .pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:3px 10px;color:var(--muted);font-size:.8rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="logo"><span class="flame"></span> Ashlock</div>
+    <p class="tag">A security-first, Python-like language. Your code encrypts
+    itself and <b>scorches</b> on tamper: wiping secrets and corrupting its own
+    bytes when touched.</p>
+    <div class="cta">
+      <a class="btn" href="#install">Install</a>
+      <a class="btn ghost" href="https://github.com/namashworks/Ashlock">View on GitHub</a>
+    </div>
+    <div><span class="pill">Apache-2.0</span> <span class="pill">v0.1.0 prototype</span></div>
+  </header>
+
+  <section id="install">
+    <h2>Install</h2>
+    <div class="panel">
+      <p id="os-line" class="note">Needs Python 3.9 or newer.</p>
+      <div class="cmd">
+        <pre><code id="cmd">pipx install git+https://github.com/namashworks/Ashlock</code></pre>
+        <button class="copy" onclick="copyCmd()">Copy</button>
+      </div>
+      <p class="note" style="margin-top:12px">Then run a program:</p>
+      <pre><code>ashlock dev hello.cdr</code></pre>
+      <p class="note" style="margin-top:14px">Optional fast native runtime (needs Rust):
+        <code>cargo install --git https://github.com/namashworks/Ashlock ashlock-runtime</code></p>
+      <p class="note">One-click installers for Windows, macOS, and Linux (no
+        Python or Rust required) are on the way.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Write Python, ship something that defends itself</h2>
+    <div class="panel">
+<pre><code>secret token = "SK-LIVE-9f83a1c2"
+
+def classify(level):
+    if level >= 5:
+        return "TOP-SECRET"
+    return "UNCLASSIFIED"
+
+if token == "SK-LIVE-9f83a1c2":
+    print("clearance:", classify(5))</code></pre>
+      <p class="note" style="margin-top:12px">Compile it to an encrypted,
+      per-build-unique artifact; a runtime decrypts it in memory and enforces
+      your policy. On a debugger or tampering, it scorches itself.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>What you get</h2>
+    <div class="grid">
+      <div class="panel"><b>Encrypted artifacts</b><br><span class="note">AES-256-GCM, unique every build. Tampering the guard means it will not decrypt.</span></div>
+      <div class="panel"><b>Your policy</b><br><span class="note">A small config picks the triggers, the response (wipe, corrupt, halt, scorch), and one-time or ephemeral lifecycles.</span></div>
+      <div class="panel"><b>Keys your way</b><br><span class="note">Self-contained, or external via env, file, an HSM/KMS command, or a key server.</span></div>
+      <div class="panel"><b>Fast, native</b><br><span class="note">A Rust runtime with an optional JIT: large speedups on numeric and array code.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Learn</h2>
+    <div class="panel note">
+      <a href="https://github.com/namashworks/Ashlock/blob/main/docs/getting-started.md">Getting started</a> &nbsp;&middot;&nbsp;
+      <a href="https://github.com/namashworks/Ashlock/blob/main/docs/tutorial.md">Full tutorial</a> &nbsp;&middot;&nbsp;
+      <a href="https://github.com/namashworks/Ashlock/blob/main/docs/hardening.md">Hardening and limits</a> &nbsp;&middot;&nbsp;
+      <a href="https://github.com/namashworks/Ashlock/releases">Releases</a>
+    </div>
+  </section>
+
+  <section>
+    <h2 class="note" style="font-size:1rem">Honest about what it is</h2>
+    <p class="note">Ashlock raises the cost of theft and reverse-engineering. It
+    is not unbreakable and is not a hardware security boundary: while a program
+    runs, its decrypted code and keys live in memory and a privileged attacker
+    can dump them. Treat it as tamper-reactive, defense-in-depth application
+    hardening, not protection for classified or life-critical systems.</p>
+  </section>
+
+  <footer>
+    Built by Namash Aggarwal &middot; <a href="https://chromoworks.com">Chromoworks</a>, Western Australia &middot;
+    Apache-2.0 &middot; <a href="https://github.com/namashworks/Ashlock">github.com/namashworks/Ashlock</a>
+  </footer>
+
+</div>
+
+<script>
+  function copyCmd(){
+    navigator.clipboard.writeText(document.getElementById('cmd').textContent);
+    var b=document.querySelector('.copy'); var t=b.textContent; b.textContent='Copied';
+    setTimeout(function(){b.textContent=t},1200);
+  }
+  (function(){
+    var p=navigator.platform||''; var u=navigator.userAgent||''; var os='your system';
+    if(/Win/i.test(p)||/Windows/i.test(u))os='Windows';
+    else if(/Mac/i.test(p))os='macOS';
+    else if(/Linux|X11/i.test(p))os='Linux';
+    document.getElementById('os-line').textContent='Detected '+os+'. Needs Python 3.9 or newer.';
+  })();
+</script>
+</body>
+</html>
