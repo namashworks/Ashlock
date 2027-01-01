@@ -513,7 +513,13 @@ fn analyze(f: &Func, consts: &[Value]) -> Option<Vec<(String, usize)>> {
                 }
             }
             Instr::Binop(_, op, a, c) => {
-                if matches!(op, BinOp::Pow) || is_ptr(*a) || is_ptr(*c) {
+                // Pow is not lowered. Div/FDiv/Mod diverge on divide-by-zero: the
+                // interpreter raises an error, but a bare fdiv/frem would yield
+                // inf/NaN, so keep those functions on the interpreter.
+                if matches!(op, BinOp::Pow | BinOp::Div | BinOp::FDiv | BinOp::Mod)
+                    || is_ptr(*a)
+                    || is_ptr(*c)
+                {
                     return None;
                 }
             }
@@ -564,7 +570,113 @@ fn analyze(f: &Func, consts: &[Value]) -> Option<Vec<(String, usize)>> {
             _ => return None, // Print / Blist / Halt
         }
     }
+    // A JIT function returns f64, so a returned boolean would print as 1/0 and a
+    // returned/implicit null as 0, diverging from the interpreter (true/false/
+    // null). Keep any function that can return a non-number on the interpreter.
+    if returns_nonnumber(f, consts) {
+        return None;
+    }
     Some(targets)
+}
+
+/// True if `f` can return a boolean or null (or never returns a value), which
+/// the f64 JIT ABI cannot represent faithfully. Branch-only comparisons are
+/// fine; only a value that reaches a `Ret` matters.
+fn returns_nonnumber(f: &Func, consts: &[Value]) -> bool {
+    // IR temporaries are single-assignment: reg -> defining instruction index.
+    let mut def: Vec<Option<usize>> = vec![None; f.nregs];
+    for (i, ins) in f.code.iter().enumerate() {
+        match ins {
+            Instr::Const(r, _)
+            | Instr::LoadV(r, _)
+            | Instr::Binop(r, _, _, _)
+            | Instr::Neg(r, _)
+            | Instr::Not(r, _)
+            | Instr::Index(r, _, _)
+            | Instr::Call(r, _, _) => {
+                if let Some(slot) = def.get_mut(*r) {
+                    *slot = Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Is register `r` a bool/null, given the set of locals that can hold one?
+    let reg_nonnum = |r: usize, tainted: &HashSet<String>| -> bool {
+        match def.get(r).copied().flatten() {
+            Some(i) => match &f.code[i] {
+                Instr::Const(_, k) => {
+                    matches!(consts.get(*k), Some(Value::Bool(_)) | Some(Value::Null))
+                }
+                Instr::Binop(_, op, _, _) => matches!(
+                    op,
+                    BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+                ),
+                Instr::Not(_, _) => true,
+                Instr::LoadV(_, nm) => tainted.contains(nm),
+                _ => false,
+            },
+            None => false,
+        }
+    };
+
+    // Locals that can hold a bool/null: fixpoint over every `StoreV`.
+    let mut tainted: HashSet<String> = HashSet::new();
+    loop {
+        let mut changed = false;
+        for ins in &f.code {
+            if let Instr::StoreV(name, r) = ins {
+                if !tainted.contains(name) && reg_nonnum(*r, &tainted) {
+                    tainted.insert(name.clone());
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    // Only reachable returns matter. irgen appends a dead `return null` after a
+    // real terminator; counting it would reject every function. Mirror
+    // compile_one's dead-code skipping to find which instructions are live.
+    let n = f.code.len();
+    let mut leader = vec![false; n + 1];
+    leader[0] = true;
+    for (i, ins) in f.code.iter().enumerate() {
+        if let Instr::Jump(t) | Instr::Jf(_, t) = ins {
+            leader[*t] = true;
+            leader[i + 1] = true;
+        }
+    }
+    let mut reachable = vec![false; n];
+    let mut terminated = false;
+    for i in 0..n {
+        if leader[i] {
+            terminated = false;
+        }
+        if !terminated {
+            reachable[i] = true;
+        }
+        if matches!(f.code[i], Instr::Jump(_) | Instr::Jf(_, _) | Instr::Ret(_)) {
+            terminated = true;
+        }
+    }
+
+    let mut has_ret = false;
+    for (i, ins) in f.code.iter().enumerate() {
+        if let Instr::Ret(a) = ins {
+            if !reachable[i] {
+                continue;
+            }
+            has_ret = true;
+            if reg_nonnum(*a, &tainted) {
+                return true;
+            }
+        }
+    }
+    !has_ret
 }
 
 fn is_local(f: &Func, name: &str) -> bool {
@@ -598,4 +710,95 @@ pub fn smoke() -> i64 {
     let code = module.get_finalized_function(id);
     let f = unsafe { std::mem::transmute::<_, extern "C" fn() -> i64>(code) };
     f()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn func(nregs: usize, code: Vec<Instr>) -> Func {
+        Func { params: vec![], param_tags: vec![], nregs, code }
+    }
+
+    #[test]
+    fn numeric_return_is_eligible() {
+        // r2 = r0 + r1 ; ret r2
+        let code = vec![
+            Instr::Const(0, 0),
+            Instr::Const(1, 1),
+            Instr::Binop(2, BinOp::Add, 0, 1),
+            Instr::Ret(2),
+        ];
+        let consts = vec![Value::Num(1.0), Value::Num(2.0)];
+        assert!(!returns_nonnumber(&func(3, code), &consts));
+    }
+
+    #[test]
+    fn returned_comparison_is_rejected() {
+        // r2 = r0 > r1 ; ret r2   (the `predicate` bug: would print 1, not true)
+        let code = vec![
+            Instr::Const(0, 0),
+            Instr::Const(1, 1),
+            Instr::Binop(2, BinOp::Gt, 0, 1),
+            Instr::Ret(2),
+        ];
+        let consts = vec![Value::Num(3.0), Value::Num(0.0)];
+        assert!(returns_nonnumber(&func(3, code), &consts));
+    }
+
+    #[test]
+    fn returned_null_is_rejected() {
+        // ret (null const)   (the `empty_return` bug: would print 0, not null)
+        let code = vec![Instr::Const(0, 0), Instr::Ret(0)];
+        let consts = vec![Value::Null];
+        assert!(returns_nonnumber(&func(1, code), &consts));
+    }
+
+    #[test]
+    fn branch_only_comparison_is_eligible() {
+        // r2 = r0 > r1 ; jf r2 -> 5 ; ret r0 ; ret r1  (comparison only branches)
+        let code = vec![
+            Instr::Const(0, 0),
+            Instr::Const(1, 1),
+            Instr::Binop(2, BinOp::Gt, 0, 1),
+            Instr::Jf(2, 5),
+            Instr::Ret(0),
+            Instr::Ret(1),
+        ];
+        let consts = vec![Value::Num(3.0), Value::Num(0.0)];
+        assert!(!returns_nonnumber(&func(3, code), &consts));
+    }
+
+    #[test]
+    fn boolean_via_local_is_rejected() {
+        // b = (r0 > r1) ; ret (load b)
+        let code = vec![
+            Instr::Const(0, 0),
+            Instr::Const(1, 1),
+            Instr::Binop(2, BinOp::Gt, 0, 1),
+            Instr::StoreV("b".into(), 2),
+            Instr::LoadV(3, "b".into()),
+            Instr::Ret(3),
+        ];
+        let consts = vec![Value::Num(3.0), Value::Num(0.0)];
+        assert!(returns_nonnumber(&func(4, code), &consts));
+    }
+
+    #[test]
+    fn analyze_rejects_division() {
+        // r2 = a / b ; ret r2
+        let code = vec![
+            Instr::LoadV(0, "a".into()),
+            Instr::LoadV(1, "b".into()),
+            Instr::Binop(2, BinOp::Div, 0, 1),
+            Instr::Ret(2),
+        ];
+        let f = Func {
+            params: vec!["a".into(), "b".into()],
+            param_tags: vec!["num".into(), "num".into()],
+            nregs: 3,
+            code,
+        };
+        assert!(analyze(&f, &[]).is_none());
+    }
 }

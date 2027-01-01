@@ -211,6 +211,8 @@ class VM:
                 stack.append(self._num(a) / self._num(b))
             elif op is Op.MOD:
                 b, a = _reveal(stack.pop()), _reveal(stack.pop())
+                if self._num(b) == 0.0:
+                    raise AshlockRuntimeError("modulo by zero")
                 stack.append(self._num(a) % self._num(b))
             elif op is Op.NEG:
                 stack.append(-self._num(_reveal(stack.pop())))

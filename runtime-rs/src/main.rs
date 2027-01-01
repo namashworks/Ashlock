@@ -81,6 +81,11 @@ fn values_eq(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Str(x), Value::Str(y)) => x == y,
         (Value::Null, Value::Null) => true,
+        // Structural list equality, matching the Python reference ([1,2]==[1,2]).
+        (Value::List(x), Value::List(y)) => {
+            let (x, y) = (x.borrow(), y.borrow());
+            x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| values_eq(p, q))
+        }
         // Numbers and bools compare numerically (Python: True == 1.0).
         _ => match (as_num(a), as_num(b)) {
             (Ok(x), Ok(y)) => x == y,
@@ -126,7 +131,7 @@ fn binop(op: &BinOp, a: &Value, b: &Value) -> Result<Value, String> {
         Mod => {
             let (x, y) = (as_num(a)?, as_num(b)?);
             if y == 0.0 {
-                return Err("division by zero".into());
+                return Err("modulo by zero".into());
             }
             Value::Num(x - y * (x / y).floor()) // Python-style: sign follows divisor
         }
@@ -796,5 +801,46 @@ fn main() {
     if let Err(e) = Interp::run(prog, cfg) {
         eprintln!("ashlock-rt: TERMINATED: {}", e);
         process::exit(3);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn num(n: f64) -> Value {
+        Value::Num(n)
+    }
+    fn list(xs: &[f64]) -> Value {
+        Value::List(Rc::new(RefCell::new(xs.iter().map(|x| Value::Num(*x)).collect())))
+    }
+
+    #[test]
+    fn list_equality_is_structural() {
+        assert!(values_eq(&list(&[1.0, 2.0]), &list(&[1.0, 2.0])));
+        assert!(!values_eq(&list(&[1.0, 2.0]), &list(&[1.0, 3.0])));
+        assert!(!values_eq(&list(&[1.0]), &list(&[1.0, 2.0])));
+    }
+
+    #[test]
+    fn nested_list_equality() {
+        let a = Value::List(Rc::new(RefCell::new(vec![list(&[1.0]), num(2.0)])));
+        let b = Value::List(Rc::new(RefCell::new(vec![list(&[1.0]), num(2.0)])));
+        assert!(values_eq(&a, &b));
+    }
+
+    #[test]
+    fn zero_divisors_error() {
+        assert!(binop(&BinOp::Div, &num(5.0), &num(0.0)).is_err());
+        assert!(binop(&BinOp::FDiv, &num(5.0), &num(0.0)).is_err());
+        assert!(binop(&BinOp::Mod, &num(5.0), &num(0.0)).is_err());
+    }
+
+    #[test]
+    fn modulo_follows_divisor_sign() {
+        match binop(&BinOp::Mod, &num(-5.0), &num(3.0)).unwrap() {
+            Value::Num(n) => assert_eq!(n, 1.0), // Python-style: (-5) % 3 == 1
+            _ => panic!("expected a number"),
+        }
     }
 }

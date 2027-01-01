@@ -54,6 +54,8 @@ def _binop(op: str, a, b):
             raise AshlockRuntimeError("division by zero")
         return _as_num(a) / _as_num(b)
     if op == "MOD":
+        if _as_num(b) == 0.0:
+            raise AshlockRuntimeError("modulo by zero")
         return _as_num(a) % _as_num(b)
     if op == "POW":
         return _as_num(a) ** _as_num(b)
