@@ -122,18 +122,24 @@ _deobfuscate = _obfuscate  # XOR is symmetric
 
 
 def guard_hash() -> bytes:
-    """SHA-256 over the runtime guard files' bytes (order-stable)."""
+    """SHA-256 over the runtime guard files' bytes (order-stable).
+
+    Normalised for portability: forward-slash paths and LF line endings, so an
+    integrity-bound artifact built on one platform or packaging (e.g. a Windows
+    CRLF checkout vs a PyInstaller bundle) still decrypts on another.
+    """
     base = os.path.dirname(os.path.abspath(__file__))
     h = sha256()
     for rel in _GUARD_FILES:
+        norm = rel.replace(os.sep, "/")
         path = os.path.join(base, rel)
         try:
             with open(path, "rb") as fh:
-                h.update(rel.encode())
-                h.update(fh.read())
+                h.update(norm.encode())
+                h.update(fh.read().replace(b"\r\n", b"\n"))
         except OSError:
             # Missing guard file is itself a tamper signal.
-            h.update(b"MISSING:" + rel.encode())
+            h.update(b"MISSING:" + norm.encode())
     return h.digest()
 
 

@@ -1,6 +1,6 @@
 # ashlock-runtime (native)
 
-A native Ashlock runtime in Rust. The default build is a zero-dependency
+A native Ashlock runtime in Rust. The default build is a lean
 interpreter of the Ashlock IR (`.cir`, see [`../docs/ir-spec.md`](../docs/ir-spec.md))
 that also decrypts and runs encrypted `.cby` artifacts and enforces their policy
 (triggers/scorch). The optional **`jit` feature** adds a Cranelift JIT that
@@ -10,7 +10,7 @@ Output is byte-identical to the Python reference interpreter
 (`src/ashlock/irvm.py`), which the test suite validates against the stack VM.
 
 ```bash
-cargo build --release               # interpreter only (no heavy deps)
+cargo build --release               # interpreter only (no JIT)
 cargo build --release --features jit # + Cranelift JIT
 ```
 

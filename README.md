@@ -365,7 +365,7 @@ and the speed payoff arrive with the Cranelift JIT.
 
 ```bash
 pip install -e ".[dev]"
-pytest -q           # 17 tests: language, metamorphic build, tamper, lifecycle
+pytest -q           # full suite: language, metamorphic build, tamper, lifecycle, cross-runtime parity
 ```
 
 ## Roadmap (honest)

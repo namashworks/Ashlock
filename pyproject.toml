@@ -4,12 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ashlock"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Ashlock: a small security-oriented language with a metamorphic compiler and a tamper-reactive runtime. Each build is unique; tampering the guard makes the code fail to decrypt."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "Apache-2.0" }
-authors = [{ name = "SMART" }]
+authors = [{ name = "Namash Aggarwal" }]
 keywords = [
     "language",
     "compiler",
@@ -45,8 +45,12 @@ dev = [
 ashlock = "ashlock.cli:main"
 
 [project.urls]
-Homepage = "https://example.com/ashlock"
-Source = "https://example.com/ashlock"
+Homepage = "https://ashlock.chromoworks.com"
+Source = "https://github.com/namashworks/Ashlock"
+Issues = "https://github.com/namashworks/Ashlock/issues"
+
+[tool.hatch.version]
+path = "src/ashlock/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ashlock"]

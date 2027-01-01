@@ -721,6 +721,19 @@ fn main() {
     // Args: optional `run`, a file, and optional `--config <path>`.
     let argv: Vec<String> = std::env::args().skip(1).collect();
 
+    match argv.first().map(String::as_str) {
+        Some("--version") | Some("-V") => {
+            println!("ashlock-rt {} (jit: {})", env!("CARGO_PKG_VERSION"), cfg!(feature = "jit"));
+            return;
+        }
+        Some("--help") | Some("-h") => {
+            println!("usage: ashlock-rt [run] <program.cir | program.cby> [--config <file>]");
+            println!("       ashlock-rt --version");
+            return;
+        }
+        _ => {}
+    }
+
     #[cfg(feature = "jit")]
     if argv.first().map(String::as_str) == Some("--jit-smoke") {
         println!("jit-smoke = {}", jit::smoke());

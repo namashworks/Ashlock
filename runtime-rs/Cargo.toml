@@ -1,8 +1,8 @@
 [package]
 name = "ashlock-runtime"
-version = "0.1.0"
+version = "0.1.4"
 edition = "2021"
-description = "Native Ashlock IR runtime (zero-dependency interpreter; Phase 1 of the native backend)."
+description = "Native Ashlock IR runtime: interpreter plus optional Cranelift JIT."
 license = "Apache-2.0"
 
 [[bin]]
