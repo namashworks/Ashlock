@@ -1,14 +1,21 @@
 # Ashlock
 
-A small, security-oriented programming language with a **metamorphic compiler**
-and a **tamper-reactive runtime**. You write Python-like source (`.cdr`), compile
-it to an encrypted, per-build-unique artifact (`.cby`), and run it with the
-Ashlock VM. Tampering with the runtime guard makes the artifact fail to decrypt,
-and configurable triggers (debugger, instrumentation, integrity) fire
-developer-chosen responses (wipe secrets, corrupt state, halt).
+A small, security-oriented programming language built around a policy file. You
+write Python-like source (`.cdr`) and a `shield.json` config, and they compile
+together into an encrypted, per-build-unique artifact (`.cby`) run by a fast Rust
+runtime with a Cranelift JIT. If the artifact is modified it refuses to run, and
+on a trigger you arm (debugger, reverse-engineering tool, timing probe, integrity
+tamper) or when a task completes, it can wipe its secrets and scorch the stored
+artifact to unrecoverable gibberish. Rehearse every scenario in a dry-run sandbox
+(`ashlock sim`) before you ship. Python-like syntax, compiled-native speed on hot
+numeric paths, open source, runs on Windows, macOS, and Linux. It raises the cost
+of theft and tampering substantially; it is defense-in-depth, not a guarantee of
+unbreakability.
 
-> **Status: v0 prototype.** It works end-to-end (see tests), but it is a
-> proof-of-concept, not a hardened product.
+> **Status: early (v0.1.2).** It works end-to-end (see tests) and installs on all
+> three platforms, but it has not had an independent security audit. Treat it as
+> tamper-reactive, defense-in-depth hardening, not a certified or hardened
+> product.
 
 ## Install
 
@@ -28,8 +35,17 @@ cargo install --git https://github.com/namashworks/Ashlock ashlock-runtime
 # installs the `ashlock-rt` binary
 ```
 
-One-click installers for Windows, macOS, and Linux (download and run, no Python
-or Rust required) are planned via **https://ashlock.chromoworks.com**.
+One-line installers for Windows, macOS, and Linux (download and run, no Python or
+Rust required) are built for every release. Once the custom domain points at
+GitHub Pages they will be:
+
+```bash
+curl -fsSL https://ashlock.chromoworks.com/install.sh | sh      # macOS / Linux
+irm https://ashlock.chromoworks.com/install.ps1 | iex           # Windows
+```
+
+Until then, and anytime, grab a build straight from the
+[Releases page](https://github.com/namashworks/Ashlock/releases).
 
 ## Documentation
 

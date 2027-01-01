@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ashlock - a security-first programming language</title>
-<meta name="description" content="Ashlock is a Python-like language whose code encrypts itself and scorches on tamper. Install it and build tamper-reactive software.">
+<meta name="description" content="Ashlock is a Python-like, security-oriented language. Code compiles with a policy file into an encrypted, tamper-reactive artifact that refuses to run if modified and can wipe secrets and scorch itself on triggers you arm. Runs on Windows, macOS, Linux.">
 <style>
   :root{
     --bg:#0e0f12; --panel:#16181d; --ink:#e9e6df; --muted:#9aa0a8;
@@ -47,14 +47,15 @@
 
   <header>
     <div class="logo"><span class="flame"></span> Ashlock</div>
-    <p class="tag">A security-first, Python-like language. Your code encrypts
-    itself and <b>scorches</b> on tamper: wiping secrets and corrupting its own
-    bytes when touched.</p>
+    <p class="tag">A security-oriented, Python-like language built around a policy
+    file. Your code compiles into an encrypted, tamper-reactive artifact: it
+    refuses to run if modified and, on a trigger you arm, wipes its secrets and
+    can <b>scorch</b> itself to gibberish.</p>
     <div class="cta">
       <a class="btn" href="#install">Install</a>
       <a class="btn ghost" href="https://github.com/namashworks/Ashlock">View on GitHub</a>
     </div>
-    <div><span class="pill">Apache-2.0</span> <span class="pill">v0.1.0 prototype</span></div>
+    <div><span class="pill">Apache-2.0</span> <span class="pill">v0.1.2</span></div>
   </header>
 
   <section id="install">
@@ -85,9 +86,11 @@ def classify(level):
 
 if token == "SK-LIVE-9f83a1c2":
     print("clearance:", classify(5))</code></pre>
-      <p class="note" style="margin-top:12px">Compile it to an encrypted,
-      per-build-unique artifact; a runtime decrypts it in memory and enforces
-      your policy. On a debugger or tampering, it scorches itself.</p>
+      <p class="note" style="margin-top:12px">Compile it with a
+      <code>shield.json</code> into an encrypted, per-build-unique artifact; a
+      Rust runtime decrypts it in memory and enforces your policy. If it is
+      modified it refuses to run, and on a trigger you arm it can wipe secrets
+      and scorch the artifact.</p>
     </div>
   </section>
 
