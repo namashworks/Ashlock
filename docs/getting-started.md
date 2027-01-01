@@ -89,7 +89,22 @@ Inspect what an artifact declares (never its code):
 ashlock inspect hello.cby
 ```
 
-## 5. Test
+## 5. Rehearse every scenario before launch
+
+Before you ship, dry-run your program against the situations it will face:
+different inputs, and simulated attacks like a debugger attaching or a tampered
+build. No real files are touched, and destructive actions are recorded, not
+executed.
+
+```powershell
+ashlock sim examples/scenarios.json examples/shield.json
+```
+
+You get a pass/fail table and a nonzero exit code on any failure, so it drops
+straight into CI as a release gate. See
+[docs/simulation.md](simulation.md) for the full scenario format.
+
+## 6. Test
 
 The toolchain ships a test suite:
 
@@ -98,7 +113,7 @@ pip install -e ".[dev]"
 pytest -q
 ```
 
-## 6. (Optional) Build the native runtime
+## 7. (Optional) Build the native runtime
 
 For speed and on-device deployment, build the Rust runtime:
 

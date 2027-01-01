@@ -43,6 +43,7 @@ New to Ashlock? Start here:
 
 Reference & deeper topics:
 
+- [docs/simulation.md](docs/simulation.md) - rehearse scenarios with `ashlock sim` before launch.
 - [docs/ir-spec.md](docs/ir-spec.md) - the native IR.
 - [docs/native-backend.md](docs/native-backend.md) - the Rust runtime + Cranelift JIT design.
 - [docs/hardening.md](docs/hardening.md) - production hardening, cross-compilation, CI, and honest limits.
@@ -121,6 +122,9 @@ ashlock run examples/demo.cby
 
 # see an artifact's policy/metadata (never its code)
 ashlock inspect examples/demo.cby
+
+# rehearse real-life scenarios (inputs + simulated attacks) before you ship
+ashlock sim examples/scenarios.json examples/shield.json
 ```
 
 Build without a config file:

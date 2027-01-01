@@ -1,0 +1,35 @@
+{
+  "scenarios": [
+    {
+      "name": "normal operation",
+      "simulate": {},
+      "expect": { "outcome": "ok", "stdout_contains": "auth: ok", "secrets_wiped": true }
+    },
+    {
+      "name": "debugger attached",
+      "simulate": { "debugger": true },
+      "expect": { "outcome": "broke", "action": "corrupt", "secrets_wiped": true }
+    },
+    {
+      "name": "reverse-engineering tool present",
+      "simulate": { "retool": true },
+      "expect": { "outcome": "broke", "action": "halt" }
+    },
+    {
+      "name": "tampered build (guard patched)",
+      "simulate": { "integrity": "tampered" },
+      "expect": { "outcome": "refused", "error_contains": "integrity" }
+    },
+    {
+      "name": "timing attack NOT armed (gap check)",
+      "simulate": { "timing": true },
+      "expect": { "outcome": "ok" }
+    },
+    {
+      "name": "one-time artifact is consumed after a clean run",
+      "policy": { "one_time": true },
+      "simulate": {},
+      "expect": { "outcome": "ok", "consumed": true }
+    }
+  ]
+}

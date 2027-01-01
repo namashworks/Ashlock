@@ -245,6 +245,13 @@ def cmd_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sim(args: argparse.Namespace) -> int:
+    """Dry-run scenarios against a program before launching it for real."""
+    from .simulate import run_suite
+
+    return run_suite(args.scenarios, args.target)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="ashlock", description="Ashlock language toolchain")
     p.add_argument("--version", action="version", version=f"ashlock {__version__}")
@@ -323,6 +330,11 @@ def build_parser() -> argparse.ArgumentParser:
     i = sub.add_parser("inspect", help="print an artifact's policy/metadata (not its code)")
     i.add_argument("artifact")
     i.set_defaults(func=cmd_inspect)
+
+    sm = sub.add_parser("sim", help="dry-run scenarios (inputs + simulated triggers) against a program before launch")
+    sm.add_argument("scenarios", help="a scenarios .json file")
+    sm.add_argument("target", help="a .cdr source file, or a shield.json config, to rehearse")
+    sm.set_defaults(func=cmd_sim)
     return p
 
 
