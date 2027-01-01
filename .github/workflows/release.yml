@@ -44,9 +44,9 @@ jobs:
           pip install . pyinstaller
           pyinstaller --onefile --name ashlock --collect-submodules ashlock --collect-all cryptography packaging/ashlock_entry.py
 
-      - name: Build native runtime
+      - name: Build native runtime (with JIT)
         working-directory: runtime-rs
-        run: cargo build --release
+        run: cargo build --release --features jit
 
       - name: Package
         shell: bash
