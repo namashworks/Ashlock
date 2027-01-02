@@ -50,10 +50,115 @@ fn as_num(v: &Value) -> Result<f64, String> {
 }
 
 fn fmt_num(n: f64) -> String {
-    if n.is_finite() && n.fract() == 0.0 && n.abs() < 1e15 {
-        format!("{}", n as i64)
+    // Match the Python reference display (vm.py `_display`): an integer-valued
+    // float prints as `str(int(v))` (plain positional digits, no exponent, and
+    // -0.0 as "0"); every other finite value uses Python's repr.
+    if n.is_nan() {
+        return "nan".to_string();
+    }
+    if n.is_infinite() {
+        return if n > 0.0 { "inf" } else { "-inf" }.to_string();
+    }
+    if n.fract() == 0.0 {
+        if n == 0.0 {
+            return "0".to_string(); // also folds -0.0 -> "0", as Python does
+        }
+        if n.abs() < 9_007_199_254_740_992.0 {
+            return format!("{}", n as i64); // exact within 2^53
+        }
+        return format!("{:.0}", n); // large integer-valued: full positional digits
+    }
+    py_float_repr(n)
+}
+
+/// Render a non-integer finite f64 as Python's `repr`/`str` does: the shortest
+/// round-tripping digits, positional unless the decimal point would sit more
+/// than four places left of the first digit (or past the 16th), where Python
+/// switches to `e` notation with a signed, at-least-two-digit exponent.
+fn py_float_repr(n: f64) -> String {
+    // Step 1: how many significant digits does the shortest round-tripping form
+    // need? Rust's parameterless `{:e}` gives that count (it is unique). Rust's
+    // own tie-break in this mode can differ from CPython's, so we use only the
+    // length here, not the digits.
+    let shortest = format!("{:e}", n.abs());
+    let k = shortest
+        .split('e')
+        .next()
+        .unwrap()
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .count()
+        .max(1);
+
+    // Step 2: re-render at exactly that many significant digits. Rust's
+    // fixed-precision `{:.*e}` rounds half-to-even, matching CPython's dtoa, so
+    // the digits (last one included, ties included) are now Python-identical.
+    let neg = n.is_sign_negative();
+    let sci = format!("{:.*e}", k - 1, n.abs()); // e.g. "1.234e-5"
+    let (mant, exp_s) = sci.split_once('e').expect("scientific form has 'e'");
+    let exp: i32 = exp_s.parse().expect("integer exponent");
+
+    // Significant digits with no dot; drop trailing zeros (shortest form has
+    // none) but keep at least one digit. A rounding carry such as 9.99 -> 10.0
+    // already bumped `exp`, so no extra digit handling is needed here.
+    let mut digits: String = mant.chars().filter(|c| c.is_ascii_digit()).collect();
+    while digits.len() > 1 && digits.ends_with('0') {
+        digits.pop();
+    }
+    let decpt = exp + 1; // position of the decimal point within `digits`
+    let sign = if neg { "-" } else { "" };
+
+    // Step 3: positional unless Python would switch to `e` notation.
+    if decpt <= -4 || decpt > 16 {
+        let esign = if exp < 0 { "-" } else { "+" };
+        let mant_out = if digits.len() == 1 {
+            digits.clone()
+        } else {
+            format!("{}.{}", &digits[..1], &digits[1..])
+        };
+        return format!("{}{}e{}{:02}", sign, mant_out, esign, exp.abs());
+    }
+    let d = digits.as_str();
+    let positional = if decpt <= 0 {
+        format!("0.{}{}", "0".repeat((-decpt) as usize), d)
+    } else if (decpt as usize) < d.len() {
+        format!("{}.{}", &d[..decpt as usize], &d[decpt as usize..])
     } else {
-        format!("{}", n)
+        format!("{}{}", d, "0".repeat(decpt as usize - d.len()))
+    };
+    format!("{}{}", sign, positional)
+}
+
+/// CPython `float.__mod__`: the remainder takes the sign of the divisor.
+fn py_mod(x: f64, y: f64) -> f64 {
+    let mut m = x % y; // Rust % is fmod (sign of dividend, truncated quotient)
+    if m != 0.0 {
+        if (y < 0.0) != (m < 0.0) {
+            m += y;
+        }
+    } else {
+        m = 0.0_f64.copysign(y);
+    }
+    m
+}
+
+/// CPython `float.__floordiv__`: floor of the true quotient, computed via fmod
+/// so it stays consistent with `py_mod` and snaps to the nearest integer.
+fn py_floordiv(x: f64, y: f64) -> f64 {
+    let m = x % y;
+    let mut div = (x - m) / y;
+    if m != 0.0 && (y < 0.0) != (m < 0.0) {
+        div -= 1.0;
+    }
+    if div != 0.0 {
+        let fl = div.floor();
+        if div - fl > 0.5 {
+            fl + 1.0
+        } else {
+            fl
+        }
+    } else {
+        0.0_f64.copysign(x / y)
     }
 }
 
@@ -133,15 +238,15 @@ fn binop(op: &BinOp, a: &Value, b: &Value) -> Result<Value, String> {
             if y == 0.0 {
                 return Err("modulo by zero".into());
             }
-            Value::Num(x - y * (x / y).floor()) // Python-style: sign follows divisor
+            Value::Num(py_mod(x, y)) // CPython float.__mod__ semantics
         }
         Pow => Value::Num(as_num(a)?.powf(as_num(b)?)),
         FDiv => {
-            let d = as_num(b)?;
-            if d == 0.0 {
+            let (x, y) = (as_num(a)?, as_num(b)?);
+            if y == 0.0 {
                 return Err("division by zero".into());
             }
-            Value::Num((as_num(a)? / d).floor())
+            Value::Num(py_floordiv(x, y)) // CPython float.__floordiv__ semantics
         }
         Eq => Value::Bool(values_eq(a, b)),
         Ne => Value::Bool(!values_eq(a, b)),
@@ -855,5 +960,58 @@ mod tests {
             Value::Num(n) => assert_eq!(n, 1.0), // Python-style: (-5) % 3 == 1
             _ => panic!("expected a number"),
         }
+    }
+
+    // Parity fixtures (tests/fixtures/*.tsv): expected values are produced by
+    // the Python reference (vm.py `_display` and CPython float `%` / `//`),
+    // keyed by exact IEEE-754 bit patterns so no double is lost crossing the
+    // boundary. To regenerate, emit lines of `{bits:016x}\t{python_display}`
+    // for float_display.tsv and `{xbits}\t{ybits}\t{(x%y)bits}\t{(x//y)bits}`
+    // for float_modfloor.tsv from a spread of random and edge-case doubles.
+    fn f(hex: &str) -> f64 {
+        f64::from_bits(u64::from_str_radix(hex, 16).unwrap())
+    }
+
+    #[test]
+    fn number_formatting_matches_python() {
+        let data = include_str!("../tests/fixtures/float_display.tsv");
+        let mut n = 0;
+        for line in data.lines().filter(|l| !l.is_empty()) {
+            let (bits, want) = line.split_once('\t').expect("bits<TAB>expected");
+            let got = fmt_num(f(bits));
+            assert_eq!(got, want, "fmt_num for bits {bits}");
+            n += 1;
+        }
+        assert!(n > 1000, "fixture should be substantial, got {n}");
+    }
+
+    #[test]
+    fn modulo_and_floordiv_match_python() {
+        let data = include_str!("../tests/fixtures/float_modfloor.tsv");
+        let mut n = 0;
+        for line in data.lines().filter(|l| !l.is_empty()) {
+            let mut it = line.split('\t');
+            let x = f(it.next().unwrap());
+            let y = f(it.next().unwrap());
+            let want_mod = f(it.next().unwrap());
+            let want_fdiv = f(it.next().unwrap());
+            // Compare by bits so signed zero and NaN-free exactness are checked.
+            assert_eq!(
+                py_mod(x, y).to_bits(),
+                want_mod.to_bits(),
+                "{x} % {y}: got {}, want {}",
+                py_mod(x, y),
+                want_mod
+            );
+            assert_eq!(
+                py_floordiv(x, y).to_bits(),
+                want_fdiv.to_bits(),
+                "{x} // {y}: got {}, want {}",
+                py_floordiv(x, y),
+                want_fdiv
+            );
+            n += 1;
+        }
+        assert!(n > 1000, "fixture should be substantial, got {n}");
     }
 }

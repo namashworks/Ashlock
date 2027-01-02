@@ -29,6 +29,9 @@ jobs:
       - name: Build with JIT
         working-directory: runtime-rs
         run: cargo build --release --features jit
+      - name: Unit tests (incl. Python-parity fixtures)
+        working-directory: runtime-rs
+        run: cargo test --release --features jit
       - name: Build with test hooks
         working-directory: runtime-rs
         run: cargo build --release --features test-hooks
