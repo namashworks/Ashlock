@@ -188,6 +188,53 @@ def test_ir_incompatible_program_is_surfaced(tmp_path):
     assert "NOT COMPATIBLE" in text and "build-ir" in text
 
 
+# -- honesty: empty / malformed suites -------------------------------------
+def test_empty_suite_is_rejected(tmp_path):
+    src = tmp_path / "p.cdr"
+    src.write_text('print("hi")\n', encoding="utf-8")
+    for body in ([], {"scenarios": []}):
+        f = tmp_path / "s.json"
+        f.write_text(json.dumps(body), encoding="utf-8")
+        with pytest.raises(AshlockError, match="no scenarios"):
+            run_suite(str(f), str(src))
+
+
+def test_malformed_scenario_is_a_clean_error(tmp_path):
+    src = tmp_path / "p.cdr"
+    src.write_text('print("hi")\n', encoding="utf-8")
+    f = tmp_path / "s.json"
+    f.write_text(json.dumps({"scenarios": ["not an object"]}), encoding="utf-8")
+    with pytest.raises(AshlockError, match="must be an object"):
+        run_suite(str(f), str(src))
+
+
+def test_empty_stdout_contains_is_rejected():
+    with pytest.raises(AshlockError, match="empty string"):
+        Scenario(name="v", expect={"stdout_contains": ""}).validate()
+
+
+def test_unknown_policy_override_key_is_rejected():
+    prog = _prog('print("x")\n')
+    pol = Policy(triggers=[], on_break=["halt"], integrity_bound=False)
+    with pytest.raises(AshlockError, match="policy override"):
+        run_scenario(prog, pol, Scenario(name="p", policy={"one_tiem": True},
+                                         expect={"outcome": "ok"}))
+
+
+# -- honesty: sim applies the build typechecker ----------------------------
+def test_sim_rejects_type_error_like_build(tmp_path):
+    # Declaring a num variable with a string fails `ashlock build`; sim must
+    # agree, not pass the program and imply it is buildable.
+    src = tmp_path / "bad.cdr"
+    src.write_text('y: num = "hello"\nprint(y)\n', encoding="utf-8")
+    f = tmp_path / "s.json"
+    f.write_text(json.dumps({"scenarios": [
+        {"name": "t", "expect": {"outcome": "ok"}}
+    ]}), encoding="utf-8")
+    with pytest.raises(AshlockError):
+        run_suite(str(f), str(src))
+
+
 # -- honesty: no process-wide monkeypatching -------------------------------
 def test_destructive_actions_never_patch_the_package():
     before_scorch = pkg.scorch_file

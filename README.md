@@ -12,7 +12,7 @@ numeric paths, open source, runs on Windows, macOS, and Linux. It raises the cos
 of theft and tampering substantially; it is defense-in-depth, not a guarantee of
 unbreakability.
 
-> **Status: early (v0.1.2).** It works end-to-end (see tests) and installs on all
+> **Status: early (v0.1.5).** It works end-to-end (see tests) and installs on all
 > three platforms, but it has not had an independent security audit. Treat it as
 > tamper-reactive, defense-in-depth hardening, not a certified or hardened
 > product.

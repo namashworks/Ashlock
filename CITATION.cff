@@ -7,7 +7,7 @@ authors:
   # GitHub handle: namashworks. Replace with your legal name, or add
   # given-names/family-names and an ORCID for stronger, verifiable attribution.
   - name: "Namash Aggarwal"
-version: "0.1.4"
+version: "0.1.5"
 date-released: "2027-01-02"
 license: "Apache-2.0"
 repository-code: "https://github.com/namashworks/Ashlock"

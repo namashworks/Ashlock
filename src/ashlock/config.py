@@ -34,9 +34,38 @@ from .keys import KeyRef
 VALID_TRIGGERS = {"debugger", "retool", "timing", "integrity"}
 VALID_ACTIONS = {"corrupt", "halt", "wipe", "raise", "log", "scorch"}
 
+# Policy field names, and the additional top-level keys a shield.json may carry.
+_POLICY_BOOL_FIELDS = ("ephemeral", "one_time", "integrity_bound", "node_lock")
+_POLICY_KEYS = {"triggers", "on_break", *_POLICY_BOOL_FIELDS}
+_CONFIG_KEYS = _POLICY_KEYS | {"entry", "output", "key", "bind_config"}
+
 
 class ConfigError(AshlockError):
     pass
+
+
+def _require_bool(d: dict, key: str, default: bool) -> bool:
+    """A policy flag must be a real JSON boolean. Accepting the string "false"
+    (which is truthy) would silently flip a setting - exactly the kind of quiet
+    misconfiguration a security policy must not allow."""
+    if key not in d:
+        return default
+    val = d[key]
+    if not isinstance(val, bool):
+        raise ConfigError(
+            f"policy field {key!r} must be a JSON boolean (true/false), "
+            f"not {type(val).__name__} {val!r}"
+        )
+    return val
+
+
+def _require_list(d: dict, key: str, default: list) -> list:
+    if key not in d:
+        return list(default)
+    val = d[key]
+    if not isinstance(val, list):
+        raise ConfigError(f"policy field {key!r} must be a list, not {type(val).__name__}")
+    return list(val)
 
 
 @dataclass
@@ -63,12 +92,12 @@ class Policy:
     @classmethod
     def from_dict(cls, d: dict) -> "Policy":
         return cls(
-            triggers=list(d.get("triggers", ["debugger", "integrity"])),
-            on_break=list(d.get("on_break", ["corrupt", "halt"])),
-            ephemeral=bool(d.get("ephemeral", True)),
-            one_time=bool(d.get("one_time", False)),
-            integrity_bound=bool(d.get("integrity_bound", True)),
-            node_lock=bool(d.get("node_lock", False)),
+            triggers=_require_list(d, "triggers", ["debugger", "integrity"]),
+            on_break=_require_list(d, "on_break", ["corrupt", "halt"]),
+            ephemeral=_require_bool(d, "ephemeral", True),
+            one_time=_require_bool(d, "one_time", False),
+            integrity_bound=_require_bool(d, "integrity_bound", True),
+            node_lock=_require_bool(d, "node_lock", False),
         )
 
     def validate(self) -> None:
@@ -109,6 +138,12 @@ class BuildConfig:
             raise ConfigError(f"invalid JSON in {path}: {exc}") from exc
         if "entry" not in data:
             raise ConfigError("config must set 'entry' (the .cdr source file)")
+        unknown = set(data) - _CONFIG_KEYS
+        if unknown:
+            raise ConfigError(
+                f"unknown config key(s) {sorted(unknown)} (a typo is silently "
+                f"ignored otherwise); allowed: {sorted(_CONFIG_KEYS)}"
+            )
         policy = Policy.from_dict(data)
         policy.validate()
         entry = str(data["entry"])

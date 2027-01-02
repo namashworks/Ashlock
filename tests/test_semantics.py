@@ -43,6 +43,19 @@ def test_reference_ir_modulo_by_zero_is_clean_error():
         run_ir(compile_ir("z = 0\nprint(5 % z)\n"))
 
 
+# -- int() text format (canonical, shared with the native runtime) ---------
+def test_int_accepts_ascii_digits_and_underscores(capsys):
+    run_stack('print(int("42"))\nprint(int("  -7 "))\nprint(int("1_000"))\n')
+    assert capsys.readouterr().out.splitlines() == ["42", "-7", "1000"]
+
+
+@pytest.mark.parametrize("bad", ["", "  ", "+", "_1", "1_", "1__0", "1.0", "0x10", "１２", "12a"])
+def test_int_rejects_noncanonical(bad):
+    esc = bad.replace("\\", "\\\\").replace('"', '\\"')
+    with pytest.raises(AshlockRuntimeError):
+        run_stack(f'print(int("{esc}"))\n')
+
+
 # -- structural list equality ----------------------------------------------
 def test_stack_list_equality_is_structural(capsys):
     run_stack("print([1, 2] == [1, 2])\nprint([1, 2] == [1, 3])\n")

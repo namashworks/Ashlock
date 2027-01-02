@@ -11,7 +11,7 @@ Pipeline: source (.cdr) -> compile_source -> Program -> build_package -> .cby
 
 from __future__ import annotations
 
-__version__ = "0.1.4"
+__version__ = "0.1.5"
 
 from .compiler import Program, compile_source
 from .config import BuildConfig, Policy

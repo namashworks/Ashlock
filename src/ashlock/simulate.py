@@ -47,9 +47,10 @@ from typing import Any, Dict, List, Optional
 
 from . import package as _package
 from .compiler import compile_source
-from .config import BuildConfig, Policy
+from .config import BuildConfig, Policy, _POLICY_KEYS
 from .errors import AshlockError, TamperBreak
 from .irgen import compile_ir
+from .typecheck import check_source
 from .vm import VM
 
 # Triggers that are checked while the program runs (as opposed to integrity /
@@ -132,6 +133,13 @@ class Scenario:
                 f"(a mis-spelled condition never fires); "
                 f"allowed: {sorted(_SIMULATE_KEYS)}"
             )
+        for k in ("stdout_contains", "error_contains"):
+            if k in self.expect and self.expect[k] == "":
+                raise AshlockError(
+                    f"{where}: expect.{k} is an empty string, which every output "
+                    f"contains - it asserts nothing. Use a real substring, or "
+                    f"'stdout_equals' for exact (including empty) output."
+                )
         if "outcome" in self.expect and str(self.expect["outcome"]) not in _OUTCOMES:
             raise AshlockError(
                 f"{where}: expect.outcome {self.expect['outcome']!r} is not one "
@@ -229,6 +237,9 @@ def load_target(target: str):
             source = fh.read()
         program = compile_source(source)
         policy = _policy_from_source(program)
+    # Apply the same static type check `ashlock build` runs, so a program that
+    # would be refused at build time cannot quietly pass simulation.
+    check_source(source)
     policy.validate()
     ir_report = _ir_compatibility(source)
     return _package._program_to_dict(program), policy, ir_report
@@ -240,8 +251,21 @@ def load_scenarios(path: str) -> List[Scenario]:
     raw = data["scenarios"] if isinstance(data, dict) and "scenarios" in data else data
     if not isinstance(raw, list):
         raise AshlockError("scenarios file must be a list, or an object with a 'scenarios' list")
+    if not raw:
+        raise AshlockError(
+            "scenario file has no scenarios: a suite must define at least one "
+            "case, or it 'passes' without testing anything"
+        )
     out: List[Scenario] = []
     for i, item in enumerate(raw):
+        where = f"scenario {i + 1}"
+        if not isinstance(item, dict):
+            raise AshlockError(f"{where}: each scenario must be an object, got {type(item).__name__}")
+        for fld in ("inputs", "simulate", "expect"):
+            if fld in item and not isinstance(item[fld], dict):
+                raise AshlockError(
+                    f"{where}: '{fld}' must be an object, got {type(item[fld]).__name__}"
+                )
         sc = Scenario(
             name=str(item.get("name", f"scenario {i + 1}")),
             inputs=dict(item.get("inputs", {})),
@@ -260,6 +284,14 @@ def load_scenarios(path: str) -> List[Scenario]:
 def _merge_policy(base: Policy, override: Optional[Dict[str, Any]]) -> Policy:
     if not override:
         return base
+    if not isinstance(override, dict):
+        raise AshlockError("scenario 'policy' override must be an object")
+    unknown = set(override) - _POLICY_KEYS
+    if unknown:
+        raise AshlockError(
+            f"scenario policy override has unknown key(s) {sorted(unknown)}; "
+            f"allowed: {sorted(_POLICY_KEYS)}"
+        )
     merged = base.to_dict()
     merged.update(override)
     policy = Policy.from_dict(merged)

@@ -295,6 +295,47 @@ fn set_index(obj: &Value, idx: &Value, val: Value) -> Result<(), String> {
     }
 }
 
+/// Canonical `int()` text format, identical to the Python reference
+/// (vm.py `_parse_int_text`): ASCII digits with an optional single leading sign
+/// and single underscores between digits. Unicode / full-width digits, leading,
+/// trailing or doubled underscores, and empty input are rejected, so every
+/// backend parses the same strings the same way.
+fn parse_int_text(s: &str) -> Result<i64, ()> {
+    let t = s.trim();
+    let b = t.as_bytes();
+    let mut i = 0usize;
+    let mut out = String::new();
+    if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
+        if b[i] == b'-' {
+            out.push('-');
+        }
+        i += 1;
+    }
+    let mut have_digit = false;
+    let mut prev_digit = false;
+    while i < b.len() {
+        let c = b[i];
+        if c.is_ascii_digit() {
+            out.push(c as char);
+            have_digit = true;
+            prev_digit = true;
+        } else if c == b'_' {
+            // An underscore is allowed only between two digits.
+            if !prev_digit || i + 1 >= b.len() || !b[i + 1].is_ascii_digit() {
+                return Err(());
+            }
+            prev_digit = false;
+        } else {
+            return Err(());
+        }
+        i += 1;
+    }
+    if !have_digit {
+        return Err(());
+    }
+    out.parse::<i64>().map_err(|_| ())
+}
+
 fn call_builtin(name: &str, args: &[Value]) -> Result<Value, String> {
     match name {
         "len" => match &args[0] {
@@ -304,9 +345,7 @@ fn call_builtin(name: &str, args: &[Value]) -> Result<Value, String> {
         },
         "str" => Ok(Value::Str(display(&args[0], false))),
         "int" => match &args[0] {
-            Value::Str(s) => s
-                .trim()
-                .parse::<i64>()
+            Value::Str(s) => parse_int_text(s)
                 .map(|n| Value::Num(n as f64))
                 .map_err(|_| format!("int(): invalid literal {:?}", s)),
             v => Ok(Value::Num(as_num(v)?.trunc())),
@@ -408,7 +447,10 @@ enum Instr {
 
 struct Func {
     params: Vec<String>,
-    param_tags: Vec<String>, // parallel to params: num | list | any
+    // Parallel to params: num | list | any. Only the JIT reads these, so the
+    // default (interpreter-only) build would warn it is unused.
+    #[cfg_attr(not(feature = "jit"), allow(dead_code))]
+    param_tags: Vec<String>,
     nregs: usize,
     code: Vec<Instr>,
 }
@@ -970,6 +1012,21 @@ mod tests {
     // for float_modfloor.tsv from a spread of random and edge-case doubles.
     fn f(hex: &str) -> f64 {
         f64::from_bits(u64::from_str_radix(hex, 16).unwrap())
+    }
+
+    #[test]
+    fn int_text_parsing_matches_python_spec() {
+        // Accepted, with the canonical result.
+        for (s, want) in [
+            ("42", 42i64), ("  42 ", 42), ("+5", 5), ("-7", -7),
+            ("1_000", 1000), ("1_000_000", 1_000_000), ("-2_048", -2048), ("0", 0),
+        ] {
+            assert_eq!(parse_int_text(s), Ok(want), "parse_int_text({s:?})");
+        }
+        // Rejected: empty, sign-only, bad underscores, unicode/full-width, junk.
+        for s in ["", "   ", "+", "_1", "1_", "1__0", "1.0", "0x10", "१२", "１２", "12a", "abc"] {
+            assert_eq!(parse_int_text(s), Err(()), "parse_int_text({s:?}) should fail");
+        }
     }
 
     #[test]

@@ -44,9 +44,13 @@ jobs:
           pip install . pyinstaller
           pyinstaller --onefile --name ashlock --collect-submodules ashlock --collect-all cryptography packaging/ashlock_entry.py
 
-      - name: Build native runtime (with JIT)
+      # The default build ships the interpreter, not the Cranelift JIT. The JIT
+      # is correct only for a subset of programs and is being re-hardened before
+      # it returns as the shipped default; it stays available via
+      # `cargo build --release --features jit` for development and benchmarks.
+      - name: Build native runtime (interpreter)
         working-directory: runtime-rs
-        run: cargo build --release --features jit
+        run: cargo build --release
 
       - name: Package
         shell: bash
@@ -59,7 +63,8 @@ jobs:
             cp dist/ashlock out/
             cp runtime-rs/target/release/ashlock-rt out/
           fi
-          cp README.md LICENSE out/
+          cp README.md LICENSE NOTICE out/
+          cp -r examples out/examples
           cd out
           if [ "${{ matrix.ext }}" = "zip" ]; then
             7z a "../ashlock-${{ matrix.target }}.zip" ./*

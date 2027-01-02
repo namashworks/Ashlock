@@ -16,6 +16,7 @@ this VM is part of the guard surface, not just its executor.
 
 from __future__ import annotations
 
+import re
 import sys
 from typing import Dict, List, Optional
 
@@ -437,13 +438,24 @@ def _bi_str(args: List[object]) -> str:
     return VM._display(args[0])
 
 
+# Canonical int() text format, identical in the native runtime (main.rs
+# parse_int_text): ASCII digits with an optional single sign and single
+# underscores between digits. Unicode / full-width digits are rejected, so the
+# stack VM, the IR interpreter and ashlock-rt all parse the same strings.
+_INT_TEXT_RE = re.compile(r"^[+-]?[0-9]+(?:_[0-9]+)*$")
+
+
+def _parse_int_text(s: str) -> int:
+    t = s.strip()
+    if not _INT_TEXT_RE.match(t):
+        raise AshlockRuntimeError(f"int(): invalid literal {s!r}")
+    return int(t.replace("_", ""))
+
+
 def _bi_int(args: List[object]) -> float:
     x = args[0]
     if isinstance(x, str):
-        try:
-            return float(int(x.strip()))
-        except ValueError as exc:
-            raise AshlockRuntimeError(f"int(): invalid literal {x!r}") from exc
+        return float(_parse_int_text(x))
     return float(int(_as_num(x)))
 
 
