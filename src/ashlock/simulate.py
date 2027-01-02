@@ -11,8 +11,9 @@ shield would actually do. Two differences from a live run make it safe and
 repeatable:
 
   * **Dry run.** The destructive actions (``scorch`` the artifact, ``consume``
-    a one_time artifact) are intercepted and *recorded*, never executed. No
-    real file is ever overwritten by a simulation.
+    a one_time artifact) are *recorded* by a recorder injected into the VM,
+    never executed, and the real ``package`` module is never patched. No real
+    file is ever overwritten by a simulation.
   * **Simulated conditions.** Instead of needing a debugger actually attached
     or a real clock delay, you declare which armed trigger fires. The response
     logic that runs is the real one.
@@ -28,6 +29,11 @@ Honest limits (the simulator states these, it does not paper over them):
   * Integrity and node-lock are enforced at load time, so a simulated tamper or
     wrong-machine produces ``refused`` (the program never runs), matching the
     real artifact refusing to decrypt.
+  * The simulator runs the stack VM. The native ``ashlock-rt`` binary runs the
+    IR backend, which does not lower every feature yet, so a program can
+    simulate cleanly and still fail ``ashlock build-ir``. Sim lowers the program
+    to IR while loading and reports whether the native backend is compatible,
+    rather than letting a green run imply more than it proves.
 """
 
 from __future__ import annotations
@@ -43,11 +49,23 @@ from . import package as _package
 from .compiler import compile_source
 from .config import BuildConfig, Policy
 from .errors import AshlockError, TamperBreak
+from .irgen import compile_ir
 from .vm import VM
 
 # Triggers that are checked while the program runs (as opposed to integrity /
 # node-lock, which are load-time key bindings).
 _RUNTIME_TRIGGERS = ("debugger", "retool", "timing")
+
+# The vocabulary a scenario may use. Anything outside these sets is almost
+# always a typo that would silently do nothing (a mis-spelled `simulate` key
+# never fires; a mis-spelled `expect` key asserts nothing), so the simulator
+# rejects it up front rather than report a hollow PASS.
+_EXPECT_KEYS = frozenset({
+    "outcome", "action", "stdout_contains", "stdout_equals",
+    "secrets_wiped", "scorched", "consumed", "error_contains",
+})
+_SIMULATE_KEYS = frozenset({"debugger", "retool", "timing", "integrity", "node"})
+_OUTCOMES = frozenset({"ok", "broke", "refused", "error"})
 
 
 # --------------------------------------------------------------------------
@@ -86,6 +104,51 @@ class Scenario:
     simulate: Dict[str, Any] = field(default_factory=dict)
     expect: Dict[str, Any] = field(default_factory=dict)
     policy: Optional[Dict[str, Any]] = None  # optional per-scenario overrides
+
+    def validate(self) -> None:
+        """Reject a scenario that would pass vacuously or silently misfire.
+
+        Raises AshlockError for an empty or unknown-key `expect`, an unknown
+        `simulate` key, or an out-of-range enum value. Called at load time and
+        again before the scenario runs, so a hand-built Scenario is checked too.
+        """
+        where = f"scenario {self.name!r}"
+        if not isinstance(self.expect, dict) or not self.expect:
+            raise AshlockError(
+                f"{where}: 'expect' must be a non-empty object - a scenario "
+                f"that asserts nothing always 'passes'. Assert at least one of "
+                f"{sorted(_EXPECT_KEYS)}."
+            )
+        unknown = set(self.expect) - _EXPECT_KEYS
+        if unknown:
+            raise AshlockError(
+                f"{where}: unknown expect key(s) {sorted(unknown)}; "
+                f"allowed: {sorted(_EXPECT_KEYS)}"
+            )
+        bad_sim = set(self.simulate) - _SIMULATE_KEYS
+        if bad_sim:
+            raise AshlockError(
+                f"{where}: unknown simulate key(s) {sorted(bad_sim)} "
+                f"(a mis-spelled condition never fires); "
+                f"allowed: {sorted(_SIMULATE_KEYS)}"
+            )
+        if "outcome" in self.expect and str(self.expect["outcome"]) not in _OUTCOMES:
+            raise AshlockError(
+                f"{where}: expect.outcome {self.expect['outcome']!r} is not one "
+                f"of {sorted(_OUTCOMES)}"
+            )
+        if "integrity" in self.simulate and \
+                str(self.simulate["integrity"]) not in ("intact", "tampered"):
+            raise AshlockError(
+                f"{where}: simulate.integrity must be 'intact' or 'tampered', "
+                f"got {self.simulate['integrity']!r}"
+            )
+        if "node" in self.simulate and \
+                str(self.simulate["node"]) not in ("match", "mismatch"):
+            raise AshlockError(
+                f"{where}: simulate.node must be 'match' or 'mismatch', "
+                f"got {self.simulate['node']!r}"
+            )
 
 
 @dataclass
@@ -138,8 +201,23 @@ def _policy_from_source(program) -> Policy:
     return policy
 
 
+def _ir_compatibility(source: str) -> Optional[str]:
+    """None if the program lowers to the native IR runtime; otherwise the
+    reason it does not. The simulator drives the stack VM (that is where the
+    policy/trigger/scorch machinery lives), but the native ``ashlock-rt``
+    binary runs the IR path, so a program that passes simulation could still
+    fail ``ashlock build-ir``. We surface that instead of hiding it."""
+    try:
+        compile_ir(source)
+    except Exception as exc:  # irgen raises for features it cannot lower
+        return f"{type(exc).__name__}: {exc}"
+    return None
+
+
 def load_target(target: str):
-    """Return (program_dict, base_policy) for a .cdr source or a shield.json."""
+    """Return (program_dict, base_policy, ir_report) for a .cdr source or a
+    shield.json. ir_report is None when the program also lowers to the native
+    IR backend, else a string explaining why it does not."""
     if target.endswith(".json"):
         cfg = BuildConfig.load(target)
         with open(cfg.entry, "r", encoding="utf-8") as fh:
@@ -152,7 +230,8 @@ def load_target(target: str):
         program = compile_source(source)
         policy = _policy_from_source(program)
     policy.validate()
-    return _package._program_to_dict(program), policy
+    ir_report = _ir_compatibility(source)
+    return _package._program_to_dict(program), policy, ir_report
 
 
 def load_scenarios(path: str) -> List[Scenario]:
@@ -163,15 +242,15 @@ def load_scenarios(path: str) -> List[Scenario]:
         raise AshlockError("scenarios file must be a list, or an object with a 'scenarios' list")
     out: List[Scenario] = []
     for i, item in enumerate(raw):
-        out.append(
-            Scenario(
-                name=str(item.get("name", f"scenario {i + 1}")),
-                inputs=dict(item.get("inputs", {})),
-                simulate=dict(item.get("simulate", {})),
-                expect=dict(item.get("expect", {})),
-                policy=item.get("policy"),
-            )
+        sc = Scenario(
+            name=str(item.get("name", f"scenario {i + 1}")),
+            inputs=dict(item.get("inputs", {})),
+            simulate=dict(item.get("simulate", {})),
+            expect=dict(item.get("expect", {})),
+            policy=item.get("policy"),
         )
+        sc.validate()
+        out.append(sc)
     return out
 
 
@@ -206,6 +285,7 @@ def _sim_triggers(policy: Policy, simulate: Dict[str, Any]) -> List[_SimTrigger]
 
 
 def run_scenario(program_dict: dict, base_policy: Policy, sc: Scenario) -> Result:
+    sc.validate()
     policy = _merge_policy(base_policy, sc.policy)
     events = {"scorched": False, "consumed": False}
 
@@ -215,8 +295,19 @@ def run_scenario(program_dict: dict, base_policy: Policy, sc: Scenario) -> Resul
         return _judge(sc, policy, outcome="refused", stdout="",
                       secrets_wiped=True, events=events, error=refusal)
 
+    # Inject recorders for the destructive actions straight into the VM, so the
+    # dry run observes scorch/consume without overwriting any file and without
+    # mutating the real package module (no process-wide monkeypatching).
+    def _rec_scorch(_path):
+        events["scorched"] = True
+        return True
+
+    def _rec_consume(_path):
+        events["consumed"] = True
+
     vm = VM(program_dict, policy, artifact_path="<sim-artifact>",
-            config_path=None, check_every_jump=True)
+            config_path=None, check_every_jump=True,
+            scorch_hook=_rec_scorch, consume_hook=_rec_consume)
     vm.globals.update(_coerce(sc.inputs))
     # Replace the armed detectors with deterministic simulated ones so the run
     # never depends on the real host (no false debugger/timing detections).
@@ -226,18 +317,6 @@ def run_scenario(program_dict: dict, base_policy: Policy, sc: Scenario) -> Resul
     outcome = "ok"
     error = ""
 
-    orig_scorch = _package.scorch_file
-    orig_consume = _package.consume_artifact
-
-    def _rec_scorch(_path):
-        events["scorched"] = True
-        return True
-
-    def _rec_consume(_path):
-        events["consumed"] = True
-
-    _package.scorch_file = _rec_scorch
-    _package.consume_artifact = _rec_consume
     try:
         with redirect_stdout(buf):
             vm.run()
@@ -250,9 +329,6 @@ def run_scenario(program_dict: dict, base_policy: Policy, sc: Scenario) -> Resul
     except Exception as exc:  # a crash in user logic is a real result to report
         outcome = "error"
         error = f"{type(exc).__name__}: {exc}"
-    finally:
-        _package.scorch_file = orig_scorch
-        _package.consume_artifact = orig_consume
 
     secrets_wiped = all(s._buf.wiped for s in vm._secrets) if vm._secrets else True
     return _judge(sc, policy, outcome, buf.getvalue(), secrets_wiped, events, error)
@@ -307,7 +383,7 @@ def _judge(sc: Scenario, policy: Policy, outcome: str, stdout: str,
 # --------------------------------------------------------------------------
 def run_suite(scenarios_path: str, target: str, *, stream=None) -> int:
     stream = stream or sys.stdout
-    program_dict, base_policy = load_target(target)
+    program_dict, base_policy, ir_report = load_target(target)
     scenarios = load_scenarios(scenarios_path)
 
     p = base_policy
@@ -316,6 +392,17 @@ def run_suite(scenarios_path: str, target: str, *, stream=None) -> int:
     print(f"  policy: triggers={p.triggers} on_break={p.on_break} "
           f"ephemeral={p.ephemeral} one_time={p.one_time} "
           f"integrity_bound={p.integrity_bound} node_lock={p.node_lock}", file=stream)
+    print(f"  native IR backend: {'compatible' if ir_report is None else 'NOT COMPATIBLE'}",
+          file=stream)
+    if ir_report is not None:
+        print("", file=stream)
+        print("  WARNING: this program does not lower to the native IR runtime, so",
+              file=stream)
+        print(f"           `ashlock build-ir` / `ashlock-rt` would fail: {ir_report}",
+              file=stream)
+        print("           The scenarios below ran on the stack backend (the `build`",
+              file=stream)
+        print("           path); they say nothing about the native binary.", file=stream)
     print("", file=stream)
 
     results = [run_scenario(program_dict, base_policy, sc) for sc in scenarios]

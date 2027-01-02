@@ -1,12 +1,16 @@
 """Tests for the scenario simulator (``ashlock sim``)."""
 
+import io
 import json
 import os
+
+import pytest
 
 from ashlock import package as pkg
 from ashlock.compiler import compile_source
 from ashlock.config import Policy
-from ashlock.simulate import Scenario, run_scenario, run_suite
+from ashlock.errors import AshlockError
+from ashlock.simulate import Scenario, load_target, run_scenario, run_suite
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -117,3 +121,84 @@ def test_run_suite_exit_codes(tmp_path):
 def test_shipped_example_suite_passes(monkeypatch):
     monkeypatch.chdir(ROOT)
     assert run_suite("examples/scenarios.json", "examples/shield.json") == 0
+
+
+# -- honesty: scenario validation -----------------------------------------
+def test_empty_expect_is_rejected():
+    with pytest.raises(AshlockError, match="non-empty"):
+        Scenario(name="e", expect={}).validate()
+
+
+def test_unknown_expect_key_is_rejected():
+    with pytest.raises(AshlockError, match="unknown expect key"):
+        Scenario(name="u", expect={"outcom": "ok"}).validate()
+
+
+def test_unknown_simulate_key_is_rejected():
+    with pytest.raises(AshlockError, match="unknown simulate key"):
+        Scenario(name="s", simulate={"debuger": True}, expect={"outcome": "ok"}).validate()
+
+
+def test_bad_outcome_value_is_rejected():
+    with pytest.raises(AshlockError, match="outcome"):
+        Scenario(name="o", expect={"outcome": "okk"}).validate()
+
+
+def test_run_scenario_validates_too():
+    prog = _prog('print("x")\n')
+    pol = Policy(triggers=[], on_break=["halt"], integrity_bound=False)
+    with pytest.raises(AshlockError):
+        run_scenario(prog, pol, Scenario(name="bad", expect={}))
+
+
+def test_suite_rejects_invalid_scenario_file(tmp_path):
+    src = tmp_path / "p.cdr"
+    src.write_text('print("hi")\n', encoding="utf-8")
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"scenarios": [
+        {"name": "typo", "simulate": {"debuger": True}, "expect": {"outcome": "broke"}}
+    ]}), encoding="utf-8")
+    with pytest.raises(AshlockError, match="unknown simulate key"):
+        run_suite(str(bad), str(src))
+
+
+# -- honesty: native IR-path compatibility ---------------------------------
+def test_ir_compatible_program_reports_none(tmp_path):
+    src = tmp_path / "num.cdr"
+    src.write_text("x = 1.0\nprint(x + 2.0)\n", encoding="utf-8")
+    _prog_dict, _pol, ir_report = load_target(str(src))
+    assert ir_report is None
+
+
+def test_ir_incompatible_program_is_surfaced(tmp_path):
+    # `secret` has no native IR lowering yet: sim must say so, not hide it.
+    src = tmp_path / "sec.cdr"
+    src.write_text('secret k = "s"\nprint("x")\n', encoding="utf-8")
+    _prog_dict, _pol, ir_report = load_target(str(src))
+    assert ir_report is not None and "IR backend" in ir_report
+
+    scn = tmp_path / "s.json"
+    scn.write_text(json.dumps({"scenarios": [
+        {"name": "runs", "expect": {"outcome": "ok", "stdout_contains": "x"}}
+    ]}), encoding="utf-8")
+    out = io.StringIO()
+    # Scenario still passes on the stack backend (exit 0), but the report warns.
+    assert run_suite(str(scn), str(src), stream=out) == 0
+    text = out.getvalue()
+    assert "NOT COMPATIBLE" in text and "build-ir" in text
+
+
+# -- honesty: no process-wide monkeypatching -------------------------------
+def test_destructive_actions_never_patch_the_package():
+    before_scorch = pkg.scorch_file
+    before_consume = pkg.consume_artifact
+    prog = _prog('print("x")\n')
+    pol = Policy(triggers=["debugger"], on_break=["scorch"],
+                 one_time=True, integrity_bound=False)
+    r = run_scenario(prog, pol, Scenario(name="s", simulate={"debugger": True},
+                                         expect={"outcome": "broke", "action": "scorch"}))
+    assert r.passed and r.scorched
+    # The real module functions are the same objects throughout: the simulator
+    # injects recorders into the VM instead of patching the package.
+    assert pkg.scorch_file is before_scorch
+    assert pkg.consume_artifact is before_consume

@@ -84,7 +84,8 @@ class _Frame:
 
 class VM:
     def __init__(self, program: dict, policy: Policy, *, artifact_path: Optional[str] = None,
-                 config_path: Optional[str] = None, check_every_jump: bool = True):
+                 config_path: Optional[str] = None, check_every_jump: bool = True,
+                 scorch_hook=None, consume_hook=None):
         self.program = program
         self.policy = policy
         self.artifact_path = artifact_path
@@ -94,6 +95,13 @@ class VM:
         self._secrets: List[SecretValue] = []
         self._broken = False
         self._triggers = self._arm()
+        # Optional sinks for the destructive actions. When set (e.g. by the
+        # simulator) they replace the real on-disk scorch/consume so behaviour
+        # can be observed without touching any file; left None, the real
+        # package functions run. This is a plain dependency-injection seam, not
+        # a global patch.
+        self._scorch_hook = scorch_hook
+        self._consume_hook = consume_hook
 
     # -- trigger setup -----------------------------------------------------
     def _arm(self) -> list:
@@ -134,11 +142,12 @@ class VM:
                 # the on-disk artifact + config. Attacker is left with gibberish.
                 from .package import scorch_file
 
+                scorch = self._scorch_hook or scorch_file
                 self._wipe_secrets()
                 self.globals.clear()
                 self.program = {}
-                scorch_file(self.artifact_path)
-                scorch_file(self.config_path)
+                scorch(self.artifact_path)
+                scorch(self.config_path)
                 abort = True
             elif action in ("halt", "raise"):
                 self._wipe_secrets()
@@ -161,7 +170,8 @@ class VM:
         if self.policy.one_time and self.artifact_path:
             from .package import consume_artifact
 
-            consume_artifact(self.artifact_path)
+            consume = self._consume_hook or consume_artifact
+            consume(self.artifact_path)
 
     def _run_frame(self, frame: _Frame) -> object:
         code = frame.code

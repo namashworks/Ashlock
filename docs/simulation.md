@@ -10,8 +10,9 @@ responses, and the ephemeral / one_time lifecycle), so what you see is what the
 shield would actually do. Two things make it safe and repeatable:
 
 - **Dry run.** Destructive actions (scorching the artifact, consuming a
-  one_time artifact) are intercepted and *recorded*, never executed. No real
-  file is ever overwritten by a simulation.
+  one_time artifact) are *recorded* by a recorder injected into the VM, never
+  executed, and the real package is never patched. No real file is ever
+  overwritten by a simulation.
 - **Simulated conditions.** Instead of needing a debugger actually attached or a
   real clock delay, you declare which armed trigger fires. The response logic
   that runs is the real one.
@@ -28,6 +29,12 @@ Output:
 Ashlock scenario simulation  (dry run: no real files are touched)
   target: examples/shield.json
   policy: triggers=['debugger', 'retool', 'integrity'] on_break=['corrupt', 'halt'] ephemeral=True one_time=False integrity_bound=True node_lock=False
+  native IR backend: NOT COMPATIBLE
+
+  WARNING: this program does not lower to the native IR runtime, so
+           `ashlock build-ir` / `ashlock-rt` would fail: CompileError: 'secret' is not supported by the IR backend yet
+           The scenarios below ran on the stack backend (the `build`
+           path); they say nothing about the native binary.
 
   PASS  normal operation                                 outcome=ok
   PASS  debugger attached                                outcome=broke
@@ -41,6 +48,12 @@ Ashlock scenario simulation  (dry run: no real files are touched)
 
 The command exits `0` when every scenario passes and `1` when any fails, so it
 drops straight into CI as a release gate.
+
+The example deliberately uses a `secret`, which the native IR backend does not
+lower yet, so the simulator says so up front: these scenarios prove out the
+**stack backend** (what `ashlock build` produces), and the report refuses to let
+a green run imply the native binary would build. See
+[Native IR backend](#native-ir-backend) below.
 
 ## The target
 
@@ -127,6 +140,11 @@ Only the keys you list are checked, so you assert just what you care about.
 | `consumed` | Whether a one_time consume was requested. |
 | `error_contains` | A substring the error / refusal message must contain. |
 
+`expect` must not be empty, and every `expect` and `simulate` key must be one of
+those above. A scenario that asserts nothing would "pass" no matter what the
+program did, and a mis-spelled `simulate` key (say `debuger`) would silently
+never fire, so the simulator rejects both rather than report a hollow green.
+
 ## Outcomes
 
 - **`ok`**: the program ran to completion normally. With `ephemeral` on,
@@ -139,6 +157,26 @@ Only the keys you list are checked, so you assert just what you care about.
   program never ran, matching a real artifact refusing to decrypt.
 - **`error`**: the program hit a runtime error in its own logic (for example a
   division by zero). A real result worth surfacing.
+
+## Native IR backend
+
+Ashlock ships two execution backends. `ashlock build` produces a **stack**
+artifact that the Python VM runs; `ashlock build-ir` produces an **IR** artifact
+that the native `ashlock-rt` binary runs. The simulator drives the stack VM,
+because that is where the trigger / on_break / lifecycle machinery lives, and
+the two backends are parity-tested against each other.
+
+But the IR backend does not lower every language feature yet (maps, `secret`,
+and `in` are stack-only today). So a program could simulate cleanly and still
+fail `ashlock build-ir`. To stop a green simulation from implying more than it
+proves, sim lowers your program to IR as part of loading it and reports the
+result:
+
+- `native IR backend: compatible` - the same program also builds for
+  `ashlock-rt`, so the simulation reflects both backends.
+- `native IR backend: NOT COMPATIBLE` - followed by the exact reason. The
+  scenarios still run (on the stack backend), but the report makes clear they
+  say nothing about the native binary.
 
 ## In CI
 
